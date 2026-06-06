@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RIAS — Real-Time Incident Alert System</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #020408;
+  --surface: #080d14;
+  --surface2: #0d1520;
+  --border: #1a2535;
+  --border2: #243347;
+  --text: #e8f0fe;
+  --text2: #6b82a0;
+  --text3: #3d5270;
+  --critical: #ff3b5c;
+  --critical-dim: #2a0a10;
+  --high: #ff8c00;
+  --high-dim: #1f1200;
+  --medium: #f0c040;
+  --medium-dim: #1a1500;
+  --low: #00c896;
+  --low-dim: #001a12;
+  --resolved: #4a9eff;
+  --resolved-dim: #020f22;
+  --accent: #4a9eff;
+  --glow: rgba(74,158,255,0.15);
+}
+
+* { margin:0; padding:0; box-sizing:border-box; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'DM Sans', sans-serif;
+  font-size: 14px;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* Grid background */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(74,158,255,0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(74,158,255,0.03) 1px, transparent 1px);
+  background-size: 40px 40px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Ambient glow */
+body::after {
+  content: '';
+  position: fixed;
+  top: -200px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 800px;
+  height: 400px;
+  background: radial-gradient(ellipse, rgba(74,158,255,0.06) 0%, transparent 70%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.wrap { position: relative; z-index: 1; max-width: 1280px; margin: 0 auto; padding: 0 24px; }
+
+/* ── HEADER ── */
+header {
+  border-bottom: 1px solid var(--border);
+  padding: 0 24px;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: rgba(2,4,8,0.92);
+  backdrop-filter: blur(12px);
+}
+.header-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.logo-mark {
+  width: 28px; height: 28px;
+  border: 1.5px solid var(--critical);
+  border-radius: 6px;
+  display: flex; align-items: center; justify-content: center;
+  position: relative;
+}
+.logo-mark::after {
+  content: '';
+  width: 8px; height: 8px;
+  background: var(--critical);
+  border-radius: 50%;
+  animation: pulse 2s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%,100% { opacity:1; transform:scale(1); box-shadow:0 0 0 0 rgba(255,59,92,0.4); }
+  50%      { opacity:0.8; transform:scale(1.1); box-shadow:0 0 0 6px rgba(255,59,92,0); }
+}
+.logo-text { font-family:'Space Mono',monospace; font-size:13px; letter-spacing:3px; color:var(--text); }
+.logo-sub { font-size:10px; color:var(--text3); letter-spacing:1px; }
+
+.header-right { display:flex; align-items:center; gap:16px; }
+.status-dot {
+  display:flex; align-items:center; gap:6px;
+  font-size:11px; color:var(--text2); font-family:'Space Mono',monospace;
+}
+.dot { width:6px; height:6px; background:var(--low); border-radius:50%; animation:pulse2 3s infinite; }
+@keyframes pulse2 { 0%,100%{opacity:1;} 50%{opacity:0.4;} }
+#clock { font-family:'Space Mono',monospace; font-size:11px; color:var(--text3); }
+
+/* ── STATS BAR ── */
+.stats-bar {
+  padding: 20px 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+.stat {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 18px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  transition: border-color .2s;
+  position: relative;
+  overflow: hidden;
+}
+.stat::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 2px;
+}
+.stat.c::before { background: var(--critical); }
+.stat.h::before { background: var(--high); }
+.stat.m::before { background: var(--medium); }
+.stat.r::before { background: var(--resolved); }
+.stat:hover { border-color: var(--border2); }
+.stat-label { font-size:10px; letter-spacing:2px; font-family:'Space Mono',monospace; color:var(--text3); }
+.stat-num { font-size:36px; font-weight:600; line-height:1; }
+.stat.c .stat-num { color:var(--critical); }
+.stat.h .stat-num { color:var(--high); }
+.stat.m .stat-num { color:var(--medium); }
+.stat.r .stat-num { color:var(--resolved); }
+.stat-icon { font-size:22px; opacity:0.3; }
+
+/* ── MAIN GRID ── */
+.main { display:grid; grid-template-columns:380px 1fr; gap:20px; padding-bottom:40px; }
+
+/* ── FORM ── */
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.panel-head {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between;
+}
+.panel-title {
+  font-family: 'Space Mono', monospace;
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: var(--text2);
+}
+.panel-body { padding: 20px; }
+
+.field { margin-bottom: 14px; }
+.field label {
+  display: block;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--text3);
+  margin-bottom: 6px;
+  font-family: 'Space Mono', monospace;
+}
+.field input, .field select, .field textarea {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 10px 12px;
+  color: var(--text);
+  font-size: 13px;
+  font-family: 'DM Sans', sans-serif;
+  transition: border-color .2s, box-shadow .2s;
+  outline: none;
+  -webkit-appearance: none;
+}
+.field input:focus, .field select:focus, .field textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(74,158,255,0.1);
+}
+.field textarea { height: 72px; resize: none; }
+.field select option { background: var(--surface); }
+
+.sev-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; }
+.sev-btn {
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text2);
+  font-size: 11px;
+  font-family: 'Space Mono', monospace;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: all .15s;
+  text-align: center;
+}
+.sev-btn:hover { border-color: var(--border2); }
+.sev-btn.active-LOW      { border-color:var(--low);      color:var(--low);      background:var(--low-dim); }
+.sev-btn.active-MEDIUM   { border-color:var(--medium);   color:var(--medium);   background:var(--medium-dim); }
+.sev-btn.active-HIGH     { border-color:var(--high);     color:var(--high);     background:var(--high-dim); }
+.sev-btn.active-CRITICAL { border-color:var(--critical); color:var(--critical); background:var(--critical-dim); }
+
+.submit-btn {
+  width: 100%;
+  padding: 13px;
+  background: var(--accent);
+  color: #000;
+  border: none;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: 'Space Mono', monospace;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: all .15s;
+  margin-top: 6px;
+}
+.submit-btn:hover  { background: #6ab0ff; }
+.submit-btn:active { transform: scale(0.99); }
+.submit-btn:disabled { background: var(--border2); color: var(--text3); cursor:not-allowed; }
+
+/* ── INCIDENTS LIST ── */
+.list-head {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between;
+}
+.refresh-btn {
+  background: none; border: 1px solid var(--border); color:var(--text3);
+  border-radius:5px; padding:4px 10px; font-size:11px;
+  font-family:'Space Mono',monospace; cursor:pointer; transition:all .15s;
+}
+.refresh-btn:hover { border-color:var(--border2); color:var(--text2); }
+
+.incident-list { padding: 12px; display:flex; flex-direction:column; gap:8px; max-height:600px; overflow-y:auto; }
+.incident-list::-webkit-scrollbar { width:4px; }
+.incident-list::-webkit-scrollbar-track { background:transparent; }
+.incident-list::-webkit-scrollbar-thumb { background:var(--border2); border-radius:2px; }
+
+.inc {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px 16px;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  transition: border-color .15s;
+  animation: slideIn .3s ease forwards;
+}
+@keyframes slideIn { from{opacity:0;transform:translateY(-8px)} to{opacity:1;transform:translateY(0)} }
+.inc:hover { border-color: var(--border2); }
+
+.inc-bar { width:3px; border-radius:2px; flex-shrink:0; margin-top:2px; align-self:stretch; }
+.inc.CRITICAL .inc-bar { background:var(--critical); }
+.inc.HIGH     .inc-bar { background:var(--high); }
+.inc.MEDIUM   .inc-bar { background:var(--medium); }
+.inc.LOW      .inc-bar { background:var(--low); }
+
+.inc-body { flex:1; min-width:0; }
+.inc-title { font-size:13px; font-weight:500; margin-bottom:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.inc-meta { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+
+.tag {
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-family: 'Space Mono', monospace;
+  letter-spacing: .5px;
+  font-weight: 700;
+}
+.tag.CRITICAL { background:var(--critical-dim); color:var(--critical); border:1px solid rgba(255,59,92,.2); }
+.tag.HIGH     { background:var(--high-dim);     color:var(--high);     border:1px solid rgba(255,140,0,.2); }
+.tag.MEDIUM   { background:var(--medium-dim);   color:var(--medium);   border:1px solid rgba(240,192,64,.2); }
+.tag.LOW      { background:var(--low-dim);      color:var(--low);      border:1px solid rgba(0,200,150,.2); }
+.tag.OPEN         { background:rgba(74,158,255,.08);  color:#4a9eff; border:1px solid rgba(74,158,255,.15); }
+.tag.ACKNOWLEDGED { background:rgba(240,192,64,.08);  color:#f0c040; border:1px solid rgba(240,192,64,.15); }
+.tag.RESOLVED     { background:rgba(0,200,150,.08);   color:#00c896; border:1px solid rgba(0,200,150,.15); }
+
+.inc-time { font-size:10px; color:var(--text3); font-family:'Space Mono',monospace; margin-left:auto; white-space:nowrap; }
+.inc-source { font-size:10px; color:var(--text3); }
+
+.empty { text-align:center; padding:40px 20px; color:var(--text3); font-family:'Space Mono',monospace; font-size:11px; letter-spacing:1px; }
+.empty-icon { font-size:32px; margin-bottom:12px; opacity:.3; }
+
+/* ── TOAST ── */
+.toast {
+  position: fixed;
+  bottom: 24px; right: 24px;
+  background: var(--surface);
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+  padding: 14px 18px;
+  font-size: 13px;
+  display: none;
+  z-index: 999;
+  max-width: 320px;
+  animation: toastIn .25s ease;
+  box-shadow: 0 8px 32px rgba(0,0,0,.4);
+}
+@keyframes toastIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
+.toast.ok  { border-color: rgba(0,200,150,.3); }
+.toast.err { border-color: rgba(255,59,92,.3); }
+.toast-dot { display:inline-block; width:6px; height:6px; border-radius:50%; margin-right:8px; vertical-align:middle; }
+.toast.ok  .toast-dot { background:var(--low); }
+.toast.err .toast-dot { background:var(--critical); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-inner">
+    <div class="logo">
+      <div class="logo-mark"></div>
+      <div>
+        <div class="logo-text">RIAS</div>
+        <div class="logo-sub">INCIDENT MONITORING</div>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="status-dot"><div class="dot"></div>SYSTEM OPERATIONAL</div>
+      <div id="clock"></div>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <div class="stats-bar">
+    <div class="stat c">
+      <div><div class="stat-label">CRITICAL</div><div class="stat-num" id="cnt-c">0</div></div>
+      <div class="stat-icon">⬟</div>
+    </div>
+    <div class="stat h">
+      <div><div class="stat-label">HIGH</div><div class="stat-num" id="cnt-h">0</div></div>
+      <div class="stat-icon">△</div>
+    </div>
+    <div class="stat m">
+      <div><div class="stat-label">MEDIUM</div><div class="stat-num" id="cnt-m">0</div></div>
+      <div class="stat-icon">◇</div>
+    </div>
+    <div class="stat r">
+      <div><div class="stat-label">RESOLVED</div><div class="stat-num" id="cnt-r">0</div></div>
+      <div class="stat-icon">✓</div>
+    </div>
+  </div>
+
+  <div class="main">
+
+    <!-- FORM -->
+    <div class="panel">
+      <div class="panel-head">
+        <span class="panel-title">NEW INCIDENT</span>
+      </div>
+      <div class="panel-body">
+
+        <div class="field">
+          <label>SEVERITY</label>
+          <div class="sev-grid" id="sev-grid">
+            <button class="sev-btn" onclick="setSev('LOW')">LOW</button>
+            <button class="sev-btn" onclick="setSev('MEDIUM')">MEDIUM</button>
+            <button class="sev-btn" onclick="setSev('HIGH')">HIGH</button>
+            <button class="sev-btn active-CRITICAL" onclick="setSev('CRITICAL')">CRITICAL</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>TITLE</label>
+          <input type="text" id="f-title" placeholder="e.g. Database CPU at 99%">
+        </div>
+
+        <div class="field">
+          <label>SOURCE</label>
+          <input type="text" id="f-source" placeholder="cloudwatch / manual / app">
+        </div>
+
+        <div class="field">
+          <label>DESCRIPTION</label>
+          <textarea id="f-desc" placeholder="What is happening?"></textarea>
+        </div>
+
+        <button class="submit-btn" id="submit-btn" onclick="createIncident()">
+          → RAISE INCIDENT
+        </button>
+
+      </div>
+    </div>
+
+    <!-- LIST -->
+    <div class="panel">
+      <div class="list-head">
+        <span class="panel-title">INCIDENT FEED</span>
+        <button class="refresh-btn" onclick="renderList()">↻ REFRESH</button>
+      </div>
+      <div class="incident-list" id="inc-list">
+        <div class="empty"><div class="empty-icon">◎</div>NO INCIDENTS LOGGED</div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div class="toast" id="toast">
+  <span class="toast-dot"></span>
+  <span id="toast-msg"></span>
+</div>
+
+<script>
+// ← REPLACE WITH YOUR API GATEWAY URL
+const API = "https://zb7gpibhji.execute-api.us-east-1.amazonaws.com/prod/incident";
+
+let selectedSev = "CRITICAL";
+
+function setSev(s) {
+  selectedSev = s;
+  document.querySelectorAll('.sev-btn').forEach(b => {
+    b.className = 'sev-btn';
+    if (b.textContent === s) b.className = `sev-btn active-${s}`;
+  });
+}
+
+async function createIncident() {
+  const title = document.getElementById('f-title').value.trim();
+  const source = document.getElementById('f-source').value.trim();
+  const desc = document.getElementById('f-desc').value.trim();
+
+  if (!title || !source) { toast('Title and source are required', 'err'); return; }
+
+  const btn = document.getElementById('submit-btn');
+  btn.disabled = true; btn.textContent = '... PROCESSING';
+
+  try {
+    const res = await fetch(API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title, severity: selectedSev, source, description: desc })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      toast(`Incident raised — ${data.incidentId?.slice(0,8)}...`, 'ok');
+      const stored = JSON.parse(localStorage.getItem('rias') || '[]');
+      stored.push({
+        incidentId: data.incidentId,
+        title, severity: selectedSev, source,
+        status: 'OPEN',
+        createdAt: new Date().toISOString()
+      });
+      localStorage.setItem('rias', JSON.stringify(stored));
+      document.getElementById('f-title').value = '';
+      document.getElementById('f-source').value = '';
+      document.getElementById('f-desc').value = '';
+      setTimeout(renderList, 500);
+    } else {
+      toast('API error — ' + JSON.stringify(data), 'err');
+    }
+  } catch(e) {
+    toast('Network error — check API URL', 'err');
+  }
+  btn.disabled = false; btn.textContent = '→ RAISE INCIDENT';
+}
+
+function renderList() {
+  const items = JSON.parse(localStorage.getItem('rias') || '[]');
+  const list = document.getElementById('inc-list');
+
+  let c=0,h=0,m=0,r=0;
+  items.forEach(i => {
+    if (i.status==='RESOLVED') r++;
+    else if (i.severity==='CRITICAL') c++;
+    else if (i.severity==='HIGH') h++;
+    else if (i.severity==='MEDIUM') m++;
+  });
+  document.getElementById('cnt-c').textContent = c;
+  document.getElementById('cnt-h').textContent = h;
+  document.getElementById('cnt-m').textContent = m;
+  document.getElementById('cnt-r').textContent = r;
+
+  if (!items.length) {
+    list.innerHTML = '<div class="empty"><div class="empty-icon">◎</div>NO INCIDENTS LOGGED</div>';
+    return;
+  }
+
+  list.innerHTML = [...items].reverse().map(i => `
+    <div class="inc ${i.severity}">
+      <div class="inc-bar"></div>
+      <div class="inc-body">
+        <div class="inc-title">${i.title}</div>
+        <div class="inc-meta">
+          <span class="tag ${i.severity}">${i.severity}</span>
+          <span class="tag ${i.status}">${i.status}</span>
+          <span class="inc-source">${i.source}</span>
+          <span class="inc-time">${new Date(i.createdAt).toLocaleTimeString()}</span>
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function toast(msg, type='ok') {
+  const el = document.getElementById('toast');
+  document.getElementById('toast-msg').textContent = msg;
+  el.className = `toast ${type}`;
+  el.style.display = 'block';
+  setTimeout(() => el.style.display = 'none', 3500);
+}
+
+// clock
+function tick() {
+  const now = new Date();
+  document.getElementById('clock').textContent =
+    now.toUTCString().slice(17,25) + ' UTC';
+}
+tick(); setInterval(tick, 1000);
+
+renderList();
+</script>
+</body>
+</html>
